@@ -1,0 +1,25 @@
+{
+  "product": "재고 분류기",
+  "revision": "inventory-demo-1",
+  "requirements": {
+    "R-STOCK": "수량 5는 ready, 수량 2는 low로 표시합니다."
+  },
+  "files": ["inventory.py", "checks.py"],
+  "checks": [
+    {
+      "id": "stock-ready",
+      "criteria": ["R-STOCK"],
+      "pass_condition": "수량 5의 CLI 결과가 ready입니다.",
+      "argv": ["{python}", "-I", "-B", "checks.py", "regular"],
+      "pass_marker": "remaining=5 expected=ready actual=ready"
+    },
+    {
+      "id": "stock-low",
+      "criteria": ["R-STOCK"],
+      "pass_condition": "수량 2의 CLI 결과가 low입니다.",
+      "argv": ["{python}", "-I", "-B", "checks.py", "low"],
+      "pass_marker": "remaining=2 expected=low actual=low",
+      "depends_on": ["stock-ready"]
+    }
+  ]
+}

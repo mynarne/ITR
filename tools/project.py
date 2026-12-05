@@ -13,7 +13,8 @@ from pathlib import Path
 
 from itr import Journal
 from itr_store import digest, encoded, fresh, gate, load, names, need, now, predecessor, safe_file
-from project_plan import EVIDENCE_SCHEMA_VERSIONS, inspect, stable, validate
+from project_plan import (EVIDENCE_SCHEMA_VERSIONS, draft, inspect, inspect_bytes,
+                          read_json, readiness, resolve_tools, stable, validate)
 from project_process import run_command
 from project_standards import CATALOG_PATH, read_catalog
 from project_verify import verify_project
@@ -200,6 +201,13 @@ def main():
     parser = argparse.ArgumentParser(description="ITR · 승인한 로컬 프로젝트 검사")
     sub = parser.add_subparsers(dest="command", required=True)
     inspector = sub.add_parser("inspect")
+    preparer = sub.add_parser("prepare", help="간결한 입력 또는 기존 계획으로 새 계획을 작성합니다.")
+    sources = preparer.add_mutually_exclusive_group(required=True)
+    sources.add_argument("--spec", type=Path, help="간결한 로컬 실행 시험 명세")
+    sources.add_argument("--plan", type=Path, help="기존 프로젝트 계획 1.1")
+    preparer.add_argument("--workspace", required=True, type=Path)
+    preparer.add_argument("--out", required=True, type=Path, help="새 계획 파일")
+    preparer.add_argument("--resolve-tools", action="store_true", help="현재 PATH의 절대 실행 파일을 계획에 반영")
     runner = sub.add_parser("run")
     for p in [inspector, runner]:
         p.add_argument("--workspace", required=True, type=Path)
@@ -217,9 +225,24 @@ def main():
     runner.add_argument("--require-pass", action="store_true")
     verifier = sub.add_parser("verify")
     verifier.add_argument("record", type=Path)
+    verifier.add_argument("--require-pass", action="store_true", help="무결성이 확인된 기록의 기술 판정도 통과해야 합니다.")
     lister = sub.add_parser("standards", help="계획 1.1에 쓸 표준 판본과 항목 목록")
     lister.add_argument("--ref", help="이 판본의 항목만 출력")
     args = parser.parse_args()
+    if args.command == "prepare":
+        if args.spec:
+            need(args.spec.is_file() and args.spec.stat().st_size <= 1024 * 1024, "명세는 1 MiB 이하 JSON 파일입니다.")
+            plan = draft(read_json(args.spec))
+            content = encoded(plan)
+            inspect_bytes(args.workspace, content)
+        else:
+            plan, content, *_ = inspect(args.workspace, args.plan)
+        if args.resolve_tools and resolve_tools(plan):
+            content = encoded(plan)
+            inspect_bytes(args.workspace, content)
+        fresh(args.out, content)
+        print(args.out)
+        return 0
     if args.command == "standards":
         catalog = read_catalog(CATALOG_PATH.read_bytes())
         need(args.ref is None or args.ref in catalog, "표준 목록에 없는 판본입니다.")
@@ -233,15 +256,19 @@ def main():
     if args.command == "inspect":
         plan, _, inputs, binding, _, _ = inspect(args.workspace, args.plan)
         print(encoded({**binding, "product": inputs["product"], "revision": inputs["revision"],
-                       "mode": inputs["mode"], "commands": plan["commands"]}).decode("utf-8"), end="")
+                       "mode": inputs["mode"], "commands": plan["commands"],
+                       "readiness": readiness(plan, binding)}).decode("utf-8"), end="")
         return 0
     if args.command == "verify":
         data = verify_project(args.record.absolute())
         version = data["extensions"].get("evidence_schema_version")
         note = (f"증거 {version} · 실행 인수 필드 확인" if version in EVIDENCE_SCHEMA_VERSIONS
                 else "기존 증거 · 실제 실행 인수 미기록")
-        print(f"검증 통과 · {data['run_id']} · {data['created_at']} KST · {note}")
-        return 0
+        status = data["decision"]["status"]
+        acceptance = data["approval"]["status"]
+        print(f"기록 무결성 검증 통과 · {data['run_id']} · {data['created_at']} KST · {note}"
+              f" · 기술 판정 {status} · 인수 승인 {acceptance}")
+        return 3 if args.require_pass and status != "passed" else 0
     stop = threading.Event()
     old = {}
     for sig in [signal.SIGINT, signal.SIGTERM]:

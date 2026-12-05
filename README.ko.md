@@ -1,6 +1,6 @@
 # ITR · Is This Real?
 
-[한국어](README.ko.md) · [English](README.md) · **1.0.0-rc.3** · [![CI](https://github.com/mynarne/ITR/actions/workflows/ci.yml/badge.svg)](https://github.com/mynarne/ITR/actions/workflows/ci.yml)
+[한국어](README.ko.md) · [English](README.md) · **1.0.0-rc.6** · [![CI](https://github.com/mynarne/ITR/actions/workflows/ci.yml/badge.svg)](https://github.com/mynarne/ITR/actions/workflows/ci.yml)
 
 **AI가 “다 됐다”고 했을 때, 진짜로 확인된 건 뭘까?**
 
@@ -18,7 +18,9 @@ ITR(Is This Real?)은 AI가 만든 소프트웨어를 배포하거나 인계하�
 
 산출물을 읽은 인스펙션과 프로그램을 실행한 테스트는 각각 판정한다. 필요한 실기기가 없으면 **차단**, 이번 범위에서 뺀 검사는 **미실행**으로 남겨 통과·실패와 따로 센다. 정밀 모드는 제품 전반을 살피고, 일상 변경분 모드는 변경된 경로와 의존성, 관련 과거 결함을 따라간다. 인수 시나리오가 통과해도 발주자나 사용자의 실제 승인은 별도로 기록한다.
 
-새 회차와 같은 회차의 재시도·정정은 각자 새 시도 폴더를 쓴다. 한 시도를 공유할 때는 봉인된 `record.json`을 `reports/round-0001/attempt-0002/`처럼 새로운 출력 폴더에 렌더링한다. 이 기록에서 `report.md`·`replay.html`·`print.html`이 만들어지고, PDF가 필요하면 같은 폴더의 새 `report.pdf`로 내보낸다. 이전 보고서와 실패하거나 중단된 시도의 증거도 그대로 남는다.
+새 회차와 같은 회차의 재시도·정정은 각자 새 시도 폴더를 쓴다. 한 시도를 공유할 때는 봉인된 `record.json`을 `reports/round-0001/attempt-0002/`처럼 새로운 출력 폴더에 렌더링한다. `report.html`을 열어 한국어와 영어를 전환하거나, 언어별 Markdown인 `report.md`, `report.en.md`를 사용한다. 실행 타임라인은 `replay.html`, 한국어 인쇄 뷰는 `print.html`에 있다. 이전 보고서와 실패하거나 중단된 시도의 증거도 그대로 남는다.
+
+요구사항·검사 제목·관찰처럼 작성자가 넣은 문장은 번역을 제공하지 않으면 원문으로 표시한다. 검토한 번역을 사용하려면 `record_sha256`과 `translations` 객체를 가진 JSON 파일을 `views/render.py --translations FILE`로 전달한다. `translations`는 원문 문자열을 해당 영문으로 연결한다. 증거 파일과 로그 원문은 두 언어에서 동일하다.
 
 ## 처음 한 번 실행하기
 
@@ -34,11 +36,11 @@ ZIP을 풀어 `VERSION`이 있는 폴더로 이동한다. 기본 경로에는 Py
 
    ```sh
    python3 tools/project.py run --workspace examples/project --plan examples/project/plan.json --approve COPY_REVIEWED_SHA256 --store itr-runs --round 1 --require-pass
-   python3 tools/project.py verify itr-runs/round-0001/attempt-0001/record.json
+   python3 tools/project.py verify itr-runs/round-0001/attempt-0001/record.json --require-pass
    python3 views/render.py itr-runs/round-0001/attempt-0001/record.json --out my-first-report
    ```
 
-   선택한 두 검사에서 수량 5는 `ready`, 2는 `low`다. `my-first-report/replay.html`에서 검사 카드와 근거를 연다. 수량 0의 결함을 보려면 `plan-defect.json`을 별도로 확인하고 새 SHA를 사용한다. 같은 저장소에서는 `--round 2 --previous round-0001/attempt-0001/record.json`을 지정한다. 기대값 `empty`와 실제값 `low`가 다르므로 이 실행의 `--require-pass` 종료값은 3이다.
+   선택한 두 검사에서 수량 5는 `ready`, 2는 `low`다. `my-first-report/replay.html`에서 검사 카드와 근거를 연다. 수량 0의 결함을 보려면 `plan-defect.json`을 별도로 확인하고 새 SHA를 사용한다. 같은 저장소에서는 `--round 2 --previous round-0001/attempt-0001/record.json`을 지정한다. 기대값 `empty`와 실제값 `low`가 다르므로 `run`과 `verify`에 `--require-pass`를 주면 종료값은 3이다. 기본 `verify`는 무결성이 맞으면 종료 0이며 기술 판정과 인수 승인 상태를 각각 표시한다. 기술 판정이 실패·차단이어도 보고서를 만들 수 있다. `record.json`과 같은 폴더에 `COMPLETE.json`이 필요하며 공유 전 시도 전체를 검증한다.
 
 3. **실행 중에 보려면** 별도 터미널에서 아래 관찰자를 *실행 전에* 시작한다. `itr-progress/index.html`을 브라우저로 열어 둔다. 포트와 서버가 필요 없다. `--out`은 매번 새 폴더, `--store`는 러너와 같은 폴더를 사용한다.
 
@@ -52,8 +54,18 @@ ZIP을 풀어 `VERSION`이 있는 폴더로 이동한다. 기본 경로에는 Py
 
 [프로젝트 계획 예시](examples/project/plan.json)와 [ITR 자체 검사 계획](examples/itr-selfcheck.json)을 참고한다. 후자는 이 패키지 자체를 실제 대상으로 삼는다. 위 명령에서 `--workspace . --plan examples/itr-selfcheck.json`으로 바꾸고 별도 저장소를 사용하면 ITR의 계약 검증기와 실제 회귀 시험을 실행한다.
 
+기존 테스트가 있다면 [간결한 명세](examples/project/compact.json)의 요구사항 원문·대상 파일·명령·실제 통과 조건만 작성해 시작할 수 있다. `prepare`가 초기 계획의 로컬 능력과 역할, 제품 품질·테스트 설계 항목을 채운다. 준비된 계획을 검토하고 기존 절차로 승인한다.
+
+```sh
+python3 tools/project.py prepare --workspace examples/project --spec examples/project/compact.json --out prepared-plan.json
+python3 tools/project.py inspect --workspace examples/project --plan prepared-plan.json
+```
+
+기존 계획에서 실행기를 찾으려면 `prepare --workspace WORKSPACE --plan PLAN --out NEW_PLAN --resolve-tools`로 새 사본을 만든다. `inspect`의 `readiness`는 검사별 부족한 능력, 실행 파일, 선행 검사, 실행 명령 누락, 선택 제외를 보여 준다. `ready`는 실제 실행 전 상태다.
+
 - `input`에 목표·선택된 스킬 규칙·프로젝트 요구사항의 버전, 리비전, 검사별 기준 ID·관찰할 통과 조건과 필요한 능력을 넣는다. `files`는 프로젝트 루트 기준 **명시한 파일 목록**이다. 테스트가 사용할 모듈·데이터를 함께 넣는다.
 - `commands`는 검사 ID별 `argv`와 선택적 `timeout_s`(기본 30초)·`pass_marker`다. 승인 대상에는 계획 바이트, 파일 지문, 실행기 지문, 대상 위치, 확인된 능력과 표준 목록(`schemas/standards.json`) 지문이 포함된다. 러너는 승인된 명령을 셸 경유 없이 검사별 임시 사본에서 실행한다. 환경의 자격 증명은 자식 프로세스에 전달하지 않는다. 신뢰하는 프로젝트 테스트만 등록한다. 파일 목록과 새 프로세스는 호스트의 OS 보안 샌드박스를 제공하지 않는다.
+- `inspect`의 `executables`에서 지문이 `null`이면 제한된 검색 경로에서 실행 파일을 찾을 수 없는 상태다. 사용자 영역에 설치된 신뢰할 수 있는 실행 파일은 계획에 절대 경로로 명시한 뒤 다시 검사한다.
 - 종료 0은 명령이 확인한 관찰 조건에 대해 통과다. `pass_marker`가 있으면 디코딩한 표준 출력 전체에서 실제 문구를 확인해야 한다. 테스트를 발견하지 못해도 0을 반환하는 도구는 실제 검사 완료 문구를 지정하거나 작은 래퍼에서 미실행을 77로 변환한다. 종료 1은 실패, 77은 미실행, 기타 종료값·시간 초과·필수 능력 부족은 차단이다. 계획·승인·표준 대응·검증·저장 오류는 CLI 종료 2다.
 - 통합 판정은 선택된 검사에 대해 실패 → 차단 → 미실행 → 통과 순이다. 증거는 종료 코드, 경과 시간, 보존한 표준 출력/오류와 바이트 수, 잘림 여부를 남기고, 기록은 증거 파일마다 SHA-256을 남긴다. 고유 결함을 묶을 때는 실제 공통 근거를 확인하고 동일한 `fingerprint`를 지정한다. 인수 시나리오와 별도로 발주자·사용자 승인 증빙을 남긴다. 실행 승인을 프로젝트 인수 서명으로 쓸 수 없다.
 - 재시도는 같은 회차의 새 `--attempt N --retry 상대경로`, 정정은 새 `--attempt N --corrects 상대경로 --reason "사유"`, 새 리비전은 새 회차와 `--previous`로 잇는다. 실패·중단된 원본은 보존한다. `progress.py`의 가변 색인은 사용자가 지정한 별도 출력 폴더에만 있다.
@@ -80,8 +92,9 @@ Windows는 `{python}`과 `-m pytest`, 또는 신뢰하는 절대 `.exe` 경로�
 |---|---|
 | Windows 11 · Python 3.11.9 / 3.12.7 | RC.3 기준 프로젝트·합성 회귀, 실제 읽기 잠금을 포함한 진행 관찰, 봉인 기록, 공식 배포 검사를 실행했다. [RC.3 검증](docs/verification-rc3.ko.md) |
 | Linux x86_64 · Python 3.12 (RC.1·RC.2) | 로컬 프로젝트 실행·중단·동시 작성·변조 확인, 실제 ITR 자체 테스트. 세부 수치는 검증 요약에 있다. |
-| 브라우저 | 리플레이와 진행 지도, 모션 감소·수동 탐색을 제공한다. RC.1 검사 세션의 실제 Chromium은 페이지를 열기 전 소켓 생성이 차단됐다. DOM 모형 시험과 실제 픽셀·모션 검수 상태는 따로 기록했다. |
-| 다른 OS / 시뮬레이터 / 실기기 | 공통 입력과 능력 탐지 계약을 제공한다. Windows는 위 행에서 실측했다. macOS·실기기는 아직 실측하지 않았다. |
+| macOS arm64 | 프로젝트·진행·합성 회귀, 레거시 봉인 기록, 첫 실행 흐름을 로컬에서 실행했다. [RC.4 인수인계](_docs/memory/handoff.md) |
+| 브라우저 | Safari에서 로컬 리플레이를 열고 모션 감소 전환, 끝으로 이동, 실패 카드와 근거를 확인했다. Node DOM 모형 회귀도 통과했다. Chromium 및 모바일 전용 검사는 미확인이다. |
+| 시뮬레이터 / 실기기 | 공통 입력과 능력 탐지 계약을 제공한다. 실제 기기와 시뮬레이터는 이번 검증 범위에 없다. |
 | 다른 AI에서 검토 | 다른 에이전트도 같은 기록 JSON을 읽을 수 있다. 여섯 검토 역할을 여러 AI에 나누는 것은 수동 절차이며 ITR이 자동 배정하지 않는다. |
 | PDF | 동봉 PDF는 실제 생성본이다. 새 PDF를 만들 때만 PyMuPDF가 추가로 필요하다. 브라우저용 인쇄 HTML도 제공한다. [리더 PDF 안내](docs/pdf-report.ko.md) |
 | GitHub Actions | push와 PR마다 Ubuntu·Windows·macOS에서 Python 3.12와 가장 오래된 지원판(Windows·macOS 3.9, Ubuntu 3.10)으로 프로젝트·진행·합성 회귀, 봉인 기록, 자체 검사 계획, 공식 배포 감사를 실행하고, Ubuntu에서 PDF·보고서·리플레이 검사를 따로 실행한다. 설정은 [ci.yml](.github/workflows/ci.yml)에 있다. |

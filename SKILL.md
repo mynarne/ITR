@@ -1,17 +1,17 @@
 ---
 name: itr
-description: ITR (Is This Real?) — 제품 목표와 선택된 스킬 규칙·프로젝트 요구사항을 고정하고, 실제 증거로 소프트웨어 변경을 독립 검토하거나 이전 QA 회차를 이어 검증할 때 사용한다. ISO/IEC 25010·25019·25012, ISO/IEC/IEEE 29119, ISO/IEC 20246, ISO 9241 기준 품질 검수에도 쓴다. Use for evidence-based product QA, isolated reviews, regression handoffs and standards-based quality evaluation.
+description: Use ITR (Is This Real?) to verify a software completion claim, review a release against product requirements, resume an ITR QA round, or produce an evidence-backed regression report. 배포·인수 전 실동작 확인, QA 인계, ISO 25010·25019·25012 및 관련 표준 기반 품질 평가에 사용한다.
 ---
 
 # ITR (Is This Real?)
 
 먼저 “누가, 어떤 환경에서, 무엇을 해내야 하는가?”를 한 문장으로 적는다. 완료 보고를 받았다면 그 문장과 이번 변경의 실제 산출물을 연결하는 검사부터 만든다. 아래 절차는 실행기나 모델에 관계없이 적용한다. 도구가 없는 에이전트도 기존 `record.json`을 읽어 다음 검사와 공백을 설명할 수 있다.
 
-## 언제 실행할까
+## 첫 실행
 
-- 변경을 다 끝냈다는 보고를 받으면 변경분과 영향 경로를 고정하고 승인된 회귀 검사를 실행한다.
-- 배포 전 인수 가능성을 검토할 때는 사용 맥락과 실제로 판정할 기준을 먼저 합의한다.
-- 이전 QA를 인계받으면 원본 전체를 보존하고 새 시도에서 잔여 차단·실패를 재현한다.
+- 이 `SKILL.md`가 있는 폴더에서 `tools/`, `schemas/`, `views/`를 찾는다. 스킬 폴더와 검증 대상 저장소의 경로를 각각 정한다. 기본 실행에 Python 3.9 이상이 필요하다.
+- 계획이 있으면 리비전과 대상 파일을 대조한 뒤 `inspect`한다. 기존 검사 명령이 있고 계획이 없으면 [간결한 명세 예제](examples/project/compact.json)로 요구사항·파일·명령·관찰값을 정리하고 `prepare --spec … --out …`을 실행한다. UI·인수·인스펙션 계획은 [계획 스키마](schemas/project-plan.schema.json)를 사용한다.
+- 이전 `record.json`이 있다면 먼저 원본 시도의 봉인을 검증한다. 프로젝트 기록은 `tools/project.py verify`, 동봉 합성 기록은 `tools/itr.py verify`로 읽는다. 기존 기록을 읽는 요청에는 새 실행이 필요하지 않다.
 
 ## 시작과 재개
 
@@ -40,6 +40,19 @@ description: ITR (Is This Real?) — 제품 목표와 선택된 스킬 규칙·�
 
 [프로젝트 계획 스키마](schemas/project-plan.schema.json)에 맞춰 파일, 명령 인수, 고정 입력, 필요 능력, 시간 제한과 통과 증거를 명시한다. `tools/project.py inspect`로 승인 대상을 확인한다. 사용자나 위임받은 담당자가 승인한 계획 지문만 `run --approve`에 전달한다. 파일·위치·계획·실행기·표준 목록 변경 시 새 지문을 확인한다. 테스트를 찾지 못해도 정상 종료할 수 있는 실행기는 `pass_marker` 또는 별도 미실행 종료값을 사용한다. 프로젝트의 충돌·통합 게이트까지 확인하려면 `run --require-pass`와 `verify`를 함께 사용한다. 명령별 사본은 신뢰하는 로컬 프로그램만 실행한다. 현재 어댑터는 로컬 명령과 해당 OS 표지만 탐지한다. 브라우저·시뮬레이터·실기기·외부 AI 실행은 별도 능력 검증 및 어댑터에 속한다.
 
+스킬 폴더 밖에서 실행할 때는 아래 도구 경로에 스킬의 절대 경로를 붙인다. `WORKSPACE`는 제품 루트, `PLAN`은 검토할 계획 파일이다. `inspect`의 `readiness`에서 검사별 실행기·능력·선행 조건과 미실행 이유를 확인한다. `unavailable_executable`이면 `prepare --plan PLAN --workspace WORKSPACE --out NEW_PLAN --resolve-tools`로 로컬 PATH의 절대 경로를 계획 사본에 고정한 뒤 다시 `inspect`한다. `ready`는 실행 전 판단이다. 별도로 실제 브라우저나 기기에서 관찰한 결과는 동일 리비전·기준·증거와 함께 기록한다.
+
+```sh
+python3 tools/project.py inspect --workspace WORKSPACE --plan PLAN
+python3 tools/project.py run --workspace WORKSPACE --plan PLAN --approve REVIEWED_SHA256 --store STORE --round 1 --require-pass
+python3 tools/project.py verify STORE/round-0001/attempt-0001/record.json --require-pass
+python3 views/render.py STORE/round-0001/attempt-0001/record.json --out NEW_REPORT_DIR
+```
+
+`verify`는 기록 무결성, 기술 판정, 인수 승인 상태를 표시한다. `run`이나 `verify --require-pass`의 종료 3은 기술 게이트 미통과이며 해당 기록으로 원인을 검토한다. 종료 2이면 계획·실행 또는 기록 검증 오류부터 확인한다. 실패나 차단도 봉인 및 검증에 성공하면 보고서를 만들 수 있다.
+
+공유용 결과는 `report.html`에서 한국어와 영어를 전환하고, `report.md`와 `report.en.md`에서 언어별로 읽는다. 최종 결과를 만들기 전에 프로젝트가 작성한 제목·기준·관찰·판정의 한국어 문장을 영어로 옮긴 뒤, 봉인 지문에 연결한 번역 파일을 `render.py --translations`에 전달한다. 출처, 식별자, 로그 원문은 보존한다.
+
 실행 중에는 `tools/progress.py --watch`로 해당 저장소의 상태 전환을 관찰한다. 서브초 검사 사이의 일시 상태는 봉인된 리플레이에서 재생할 수 있다. 진행 색인과 보고서는 원본 시도 밖에 쓴다. 종료·증거·기술 판정이 확인되기 전 사용자에게 완료를 보고할 수 없다.
 
 ## 판정과 인계
@@ -54,6 +67,6 @@ description: ITR (Is This Real?) — 제품 목표와 선택된 스킬 규칙·�
 
 ## 바로 열기
 
-- [한국어 실행 안내](README.ko.md) · [English entry](README.md)
+- [한국어 실행 안내](README.ko.md) · [English entry](README.md) · [최근 검증 결과와 인계](_docs/memory/handoff.md)
 - [공통 기록 스키마](schemas/record.schema.json) · [평가·릴리스 게이트](docs/gates.ko.md)
 - [RC.3 검증 범위](docs/verification-rc3.ko.md) · [이전 RC.2 검증](docs/verification-rc2.ko.md) · [진행 화면 데모](examples/preview/replay.html)

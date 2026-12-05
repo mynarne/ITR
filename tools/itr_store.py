@@ -55,6 +55,13 @@ def names(round_no, attempt):
     return f"round-{round_no:04d}/attempt-{attempt:04d}"
 
 
+def sealed_digest(directory, raw):
+    checksum = digest(raw)
+    marker = load(safe_file(directory, "COMPLETE.json"))
+    need(isinstance(marker, dict) and marker.get("sha256") == checksum, "완료 표식과 기록 해시 불일치")
+    return checksum
+
+
 def predecessor(root, rel, kind, reason, round_no, attempt, historical=False):
     need(reason and reason.strip(), "원본 링크와 사유가 모두 필요합니다.")
     match = ATTEMPT_FILE.fullmatch(rel)
@@ -107,8 +114,7 @@ def verify(record_path):
     record = load(record_path)
     schema_validate(record)
     need(directory == root / names(record["round"], record["attempt"]), "회차·시도 경로 불일치")
-    marker = load(safe_file(directory, "COMPLETE.json"))
-    need(marker["sha256"] == digest(record_path.read_bytes()), "봉인된 기록 해시 불일치")
+    sealed_digest(directory, record_path.read_bytes())
     for key, value in load(safe_file(directory, "context.json")).items():
         need(record["extensions"].get(key) == value, "사전 고정한 실행 맥락 불일치")
     frozen = load(safe_file(directory, "input.json"))

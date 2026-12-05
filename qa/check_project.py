@@ -97,10 +97,10 @@ def tree_bytes(folder):
             for p in folder.rglob("*") if p.is_file()}
 
 
-def cli(args, expected=0):
+def cli(args, expected=0, extra_env=None):
     # Simulate a legacy parent console without changing the caller's global environment.
     env = {**os.environ, "PYTHONIOENCODING": "cp949", "PYTHONUTF8": "0",
-           "ITR_TEST_PARENT_ONLY": "synthetic-parent-value"}
+           "ITR_TEST_PARENT_ONLY": "synthetic-parent-value", **(extra_env or {})}
     result = subprocess.run(CLI + list(map(str, args)), encoding="utf-8", env=env,
                             capture_output=True, timeout=45)
     if expected is not None and result.returncode != expected:
@@ -142,6 +142,9 @@ def pass_and_approval(root, workspace):
     approved = inspect(workspace, plan)
     cli(run_args(workspace, plan, store, approved, "--require-pass"))
     record = verified(store / FIRST)
+    verified_output = cli(["verify", store / FIRST, "--require-pass"]).stdout
+    require("기술 판정 passed" in verified_output and "인수 승인 not_requested" in verified_output,
+            "a verified technical pass stays separate from human acceptance")
     require(result_map(record) == {"stock-ready": "passed", "stock-low": "passed"}, "quickstart statuses")
     require(record["decision"]["status"] == "passed" and record["defects"] == [], "quickstart decision")
     for proof in record["evidence"]:
@@ -180,6 +183,9 @@ def failure_and_history(root, workspace):
     cli(run_args(workspace, plan, store, approved, "--require-pass"), expected=3)
     path = store / FIRST
     first = verified(path)
+    for args, code in ((["verify", path], 0), (["verify", path, "--require-pass"], 3)):
+        require("기술 판정 failed" in cli(args, expected=code).stdout,
+                "a sealed failure is visible in both verification modes")
     statuses = result_map(first)
     require(statuses == {"stock-ready": "passed", "stock-low": "passed", "stock-zero": "failed"},
             "expected synthetic zero-stock defect")
@@ -219,7 +225,7 @@ def failure_and_history(root, workspace):
     for key in defect["evidence_ids"][:1]:
         item = (damaged / FIRST).parent / evidence[key]["path"]
         item.write_bytes(item.read_bytes() + b"\nchanged-copy\n")
-    cli(["verify", damaged / FIRST], expected=2)
+    cli(["verify", damaged / FIRST, "--require-pass"], expected=2)
     require(tree_bytes(path.parent) == snapshot, "tamper test changed only the isolated copy")
     print("PASS 05 · 별도 사본의 증거 1개 변조 시 verify 거부")
 
@@ -274,8 +280,15 @@ def capability_and_timeout(root, workspace):
     path = workspace / "qa-states.json"
     save(path, plan)
     store = root / "state-store"
+    preflight = json.loads(cli(["inspect", "--workspace", workspace, "--plan", path]).stdout)["readiness"]
+    require(preflight["device"] == {"status": "blocked", "reason": "missing_capabilities",
+                                   "capabilities": ["synthetic.offline.device"]}
+            and preflight["omitted"]["reason"] == "not_selected"
+            and preflight["no-command"]["reason"] == "no_command"
+            and preflight["timed-out"]["status"] == "ready", "preflight separates readiness, exclusions and missing capabilities")
     cli(run_args(workspace, path, store, inspect(workspace, path), "--require-pass"), expected=3)
     record = verified(store / FIRST)
+    cli(["verify", store / FIRST, "--require-pass"], expected=3)
     require(result_map(record) == {"device": "blocked", "omitted": "not_run", "no-command": "not_run",
                                    "explicit-skip": "not_run", "timed-out": "blocked"},
             "unsupported, deselected, unmapped, runner skip and timeout")
@@ -442,6 +455,64 @@ def render_check(record, out, label):
     require(all(label in (out / name).read_text(encoding="utf-8")
                 for name in ("report.md", "print.html", "replay.html")), "reports must explain launch metadata")
     require(tree_bytes(record.parent) == before, "render and verify must leave original attempt bytes unchanged")
+
+
+def render_requires_seal(root):
+    source = root / "basic-store" / FIRST
+    copied = root / "render-source" / FIRST
+    shutil.copytree(source.parent, copied.parent)
+    marker = copied.parent / "COMPLETE.json"
+    seal = marker.read_bytes()
+    marker.unlink()
+    out = root / "invalid-render"
+    args = [sys.executable, "-B", str(PACKAGE / "views" / "render.py"), str(copied), "--out", str(out)]
+    for original_marker in (None, seal):
+        if original_marker:
+            marker.write_bytes(original_marker)
+            copied.write_bytes(copied.read_bytes() + b"\n")
+        result = subprocess.run(args, capture_output=True, timeout=30)
+        require(result.returncode == 2 and not out.exists(), "unsealed or changed record must not publish a report")
+    print("PASS 13 · 완료 표식 누락 및 다른 바이트의 정식 보고서 생성 거부")
+
+
+def prepare_plan(root, workspace):
+    spec = PACKAGE / "examples" / "project" / "compact.json"
+    prepared = root / "prepared.json"
+    cli(["prepare", "--workspace", workspace, "--spec", spec, "--out", prepared])
+    initial_bytes = prepared.read_bytes()
+    cli(["prepare", "--workspace", workspace, "--spec", spec, "--out", prepared], expected=2)
+    require(prepared.read_bytes() == initial_bytes, "prepare must not overwrite an existing file")
+    unchanged = root / "unchanged.json"
+    cli(["prepare", "--workspace", workspace, "--plan", prepared, "--out", unchanged, "--resolve-tools"])
+    require(unchanged.read_bytes() == initial_bytes, "already resolved inputs preserve the approved plan bytes")
+    store = root / "prepared-run"
+    cli(run_args(workspace, prepared, store, inspect(workspace, prepared), "--require-pass"))
+    require(result_map(verified(store / FIRST)) == {"stock-ready": "passed", "stock-low": "passed"},
+            "the compact plan runs the actual inventory tests and seals both results")
+
+    bin_dir = root / "local-tools"
+    bin_dir.mkdir()
+    tool = bin_dir / ("itr-review-tool.exe" if os.name == "nt" else "itr-review-tool")
+    shutil.copy2(sys.executable, tool)
+    source = root / "tool-plan.json"
+    plan = json_file(prepared)
+    plan["commands"]["stock-ready"]["argv"][0] = tool.name
+    save(source, plan)
+    env = {"PATH": str(bin_dir)}
+    inspected = ["inspect", "--workspace", workspace, "--plan"]
+    before = json.loads(cli([*inspected, source], extra_env=env).stdout)
+    require(before["readiness"]["stock-ready"]["reason"] == "unavailable_executable"
+            and before["readiness"]["stock-low"]["dependencies"] == ["stock-ready"],
+            "preflight explains the executable block and the downstream block")
+    updated = root / "tool-plan-resolved.json"
+    cli(["prepare", "--workspace", workspace, "--plan", source, "--out", updated, "--resolve-tools"],
+        extra_env=env)
+    after = json.loads(cli([*inspected, updated], extra_env=env).stdout)
+    require(json_file(source) == plan and json_file(updated)["commands"]["stock-ready"]["argv"][0] == str(tool.resolve())
+            and before["approval_sha256"] != after["approval_sha256"]
+            and all(row["status"] == "ready" for row in after["readiness"].values()),
+            "explicit tool discovery pins a new plan without changing older approvals")
+    print("PASS 14 · 간결한 계획 실제 실행 및 봉인, 실행기 탐색과 차단 사전 진단")
 
 
 def evidence_versions(root, workspace):
@@ -635,6 +706,8 @@ def main():
         output_and_environment(root, workspace)
         evidence_versions(root, workspace)
         standards_mapping(root, workspace)
+        render_requires_seal(root)
+        prepare_plan(root, workspace)
 
 
 if __name__ == "__main__":

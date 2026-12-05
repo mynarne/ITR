@@ -16,6 +16,8 @@ MAX_SOURCE_BYTES = 64 * 1024 * 1024
 OUTPUT_ENCODINGS = {"utf-8", "cp949"}
 EXECUTION_POLICY = "itr.local.process.v2"
 EVIDENCE_SCHEMA_VERSION = "2.1"
+QUALITY_MODEL = "ISO/IEC 25010:2023"
+TEST_DESIGN = "ISO/IEC/IEEE 29119-4:2021"
 # 2.0 stored the resolved executable path; 2.1 stores the plan name and binds the path by hash only.
 EVIDENCE_SCHEMA_VERSIONS = ("2.0", EVIDENCE_SCHEMA_VERSION)
 
@@ -89,12 +91,105 @@ def probe(key):
     return key == "local_command" or key == "os." + system
 
 
+def draft(spec):
+    need(isinstance(spec, dict) and set(spec) == {"product", "revision", "requirements", "files", "checks"},
+         "간결한 계획에는 product, revision, requirements, files, checks가 필요합니다.")
+    requirements = spec["requirements"]
+    need(isinstance(requirements, dict) and requirements, "requirements에는 기준 ID와 원문을 넣으세요.")
+    need(isinstance(spec["checks"], list) and spec["checks"], "checks에는 실행할 검사 배열을 넣으세요.")
+    baselines = [{"id": key, "kind": "requirement", "version": spec["revision"], "text": text}
+                 for key, text in requirements.items()]
+    standards = [
+        {"ref": QUALITY_MODEL, "items": ["functional_suitability.functional_correctness"]},
+        {"ref": TEST_DESIGN, "items": ["specification_based.requirements_based_testing"]},
+    ]
+    checks, commands = [], {}
+    for check in spec["checks"]:
+        required = {"id", "criteria", "pass_condition", "argv"}
+        options = {"title", "stage", "timeout_s", "pass_marker", "fingerprint", "output_encoding", "depends_on"}
+        need(isinstance(check, dict) and required <= check.keys() <= required | options,
+             "검사에는 id, criteria, pass_condition, argv를 넣으세요.")
+        key = check["id"]
+        need(isinstance(key, str) and key not in commands, "검사 ID는 고유한 문자열이어야 합니다.")
+        stage = check.get("stage", "system")
+        need(stage in ("unit", "integration", "system", "intersystem"), "간결한 로컬 시험은 인수 시나리오 외의 수준을 사용합니다.")
+        checks.append(dict(id=key, title=check.get("title", key), stage=stage, method="execution",
+                           criteria=check["criteria"], pass_condition=check["pass_condition"],
+                           requires=["local_command"], selected=True, role="runner",
+                           depends_on=check.get("depends_on", []), standards=standards))
+        commands[key] = {k: v for k, v in check.items()
+                         if k in {"argv", "timeout_s", "pass_marker", "fingerprint", "output_encoding"}}
+    return dict(adapter_version="1.1", files=spec["files"], commands=commands,
+                input=dict(mode="delta", product=spec["product"], revision=spec["revision"],
+                           baselines=baselines, checks=checks, capabilities=[dict(id="local_command", available=True)]),
+                standards=[
+                    dict(edition=QUALITY_MODEL, applied=True, reason="테스트와 연결된 제품 기능의 정확성을 관찰합니다."),
+                    dict(edition=TEST_DESIGN, applied=True, reason="고정한 요구사항을 기준으로 실행 시험을 정의합니다."),
+                ])
+
+
+def resolve_tools(plan):
+    directories = [Path(path) for path in os.environ.get("PATH", "").split(os.pathsep) if Path(path).is_absolute()]
+    if not directories:
+        return False
+    search_path = os.pathsep.join(map(str, directories))
+    changed = False
+    for command in plan["commands"].values():
+        name = command["argv"][0]
+        if name == "{python}" or Path(name).drive or "/" in name or "\\" in name or executable(name):
+            continue
+        found = shutil.which(name, path=search_path)
+        if found and Path(found).is_absolute() and Path(found).parent in directories:
+            path = Path(found).resolve(strict=True)
+            if os.name != "nt" or path.suffix.lower() == ".exe":
+                command["argv"][0] = str(path)
+                changed = True
+    return changed
+
+
+def readiness(plan, binding):
+    checks = {check["id"]: check for check in plan["input"]["checks"]}
+    missing = {cap["id"] for cap in binding["capabilities"] if not cap["available"]}
+    runnable_files = {item["path"] for item in binding["files"] if item["executable"]}
+    pending, outcomes = checks.copy(), {}
+    while pending:
+        ready = [key for key, check in pending.items() if all(dep in outcomes for dep in check.get("depends_on", []))]
+        for key in ready:
+            check = pending.pop(key)
+            missing_caps = [cap for cap in check["requires"] if cap in missing]
+            dependencies = [dep for dep in check.get("depends_on", []) if outcomes[dep]["status"] != "ready"]
+            command = plan["commands"].get(key)
+            name = command["argv"][0] if command else None
+            if not check.get("selected", True):
+                outcome = dict(status="not_run", reason="not_selected")
+            elif missing_caps:
+                outcome = dict(status="blocked", reason="missing_capabilities", capabilities=missing_caps)
+            elif dependencies:
+                outcome = dict(status="blocked", reason="unready_dependencies", dependencies=dependencies)
+            elif command is None:
+                outcome = dict(status="not_run", reason="no_command")
+            elif binding["executables"][name] is None:
+                outcome = dict(status="blocked", reason="unavailable_executable", executable=name)
+            elif binding["launch_os"] == "posix" and name.startswith("./") and name[2:] not in runnable_files:
+                outcome = dict(status="blocked", reason="executable_permission", executable=name)
+            else:
+                outcome = dict(status="ready")
+            outcomes[key] = outcome
+    return {key: outcomes[key] for key in checks}
+
+
 def inspect(workspace, plan_path):
-    workspace = workspace.resolve(strict=True)
-    need(workspace.is_dir(), "작업공간 디렉터리가 필요합니다.")
     need(plan_path.is_file() and plan_path.stat().st_size <= 1024 * 1024, "계획은 1 MiB 이하 JSON 파일입니다.")
     # Parse the same bytes that enter approval, even if the source path changes during inspection.
-    raw = plan_path.read_bytes()
+    with plan_path.open("rb") as source:
+        return inspect_bytes(workspace, source.read(1024 * 1024 + 1))
+
+
+def inspect_bytes(workspace, raw):
+    workspace = workspace.resolve(strict=True)
+    need(workspace.is_dir(), "작업공간 디렉터리가 필요합니다.")
+    need(len(raw) <= 1024 * 1024, "계획은 1 MiB 이하 JSON 파일입니다.")
+
     def pairs(items):
         obj = dict(items)
         need(len(items) == len(obj), "계획에 중복 JSON 키가 있습니다.")

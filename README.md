@@ -1,6 +1,6 @@
 # ITR · Is This Real?
 
-[English](README.md) · [한국어](README.ko.md) · **1.0.0-rc.3** · [![CI](https://github.com/mynarne/ITR/actions/workflows/ci.yml/badge.svg)](https://github.com/mynarne/ITR/actions/workflows/ci.yml)
+[English](README.md) · [한국어](README.ko.md) · **1.0.0-rc.6** · [![CI](https://github.com/mynarne/ITR/actions/workflows/ci.yml/badge.svg)](https://github.com/mynarne/ITR/actions/workflows/ci.yml)
 
 **When an AI agent says “done,” what has actually been verified?**
 
@@ -18,7 +18,9 @@ The stage map follows checks from unit through integration, system and acceptanc
 
 Inspection and execution have distinct results. An unsupported device can leave a check **blocked**, and an out-of-scope check remains **not run**. The report counts both separately from passes and failures. A precision run covers the wider product scope. A delta run follows a change, its dependencies and relevant past defects. Keep the authorized person's acceptance in a separate record.
 
-Each round and each retry or correction gets a new attempt directory. To share an attempt, render its sealed `record.json` to a fresh output directory such as `reports/round-0001/attempt-0002/`. The renderer creates `report.md`, `replay.html` and `print.html` from that record. The optional PDF export writes a new `report.pdf` beside them. Previous reports and the evidence behind a failed or interrupted attempt stay available.
+Each round and each retry or correction gets a new attempt directory. To share an attempt, render its sealed `record.json` to a fresh output directory such as `reports/round-0001/attempt-0002/`. Open `report.html` for the offline Korean and English switch, or use the individual Markdown files `report.md` and `report.en.md`. The timeline remains in `replay.html` and the Korean print view in `print.html`. Previous reports and the evidence behind a failed or interrupted attempt stay available.
+
+To supply reviewed English for project-authored text, pass `views/render.py --translations FILE` with a JSON object containing `record_sha256` and a `translations` mapping from each exact source sentence to its English counterpart. Text without a translation and captured evidence retain the original wording.
 
 ## First run from a clean ZIP
 
@@ -34,11 +36,11 @@ Extract the archive and open a terminal in the directory containing `VERSION`. T
 
    ```sh
    python3 tools/project.py run --workspace examples/project --plan examples/project/plan.json --approve COPY_REVIEWED_SHA256 --store itr-runs --round 1 --require-pass
-   python3 tools/project.py verify itr-runs/round-0001/attempt-0001/record.json
+   python3 tools/project.py verify itr-runs/round-0001/attempt-0001/record.json --require-pass
    python3 views/render.py itr-runs/round-0001/attempt-0001/record.json --out my-first-report
    ```
 
-   The two selected quantities, 5 and 2, pass. Open `my-first-report/replay.html` to inspect the evidence. For the zero-stock defect, inspect and approve `plan-defect.json` separately. In the same store, use `--round 2 --previous round-0001/attempt-0001/record.json`. The boundary check expects `empty` and observes `low`. With `--require-pass`, a completed run that fails its technical gate exits with code 3.
+   The two selected quantities, 5 and 2, pass. Open `my-first-report/replay.html` to inspect the evidence. For the zero-stock defect, inspect and approve `plan-defect.json` separately. In the same store, use `--round 2 --previous round-0001/attempt-0001/record.json`. The boundary check expects `empty` and observes `low`. With `--require-pass`, `run` and `verify` return 3 when a sealed record's technical gate is failed, blocked or not run. An intact record verifies with exit 0 by default. The output shows its technical verdict and human acceptance status separately. A failed or blocked run can still be rendered. Keep `COMPLETE.json` beside `record.json` and verify the full attempt before sharing it.
 
 3. To watch the next run, start the observer in a second terminal **before** starting the runner. Open `itr-progress/index.html` locally. No server or listening port is needed. Choose a new output directory for each observer and point it at the runner's store.
 
@@ -52,8 +54,18 @@ Extract the archive and open a terminal in the directory containing `VERSION`. T
 
 Use [the project plan schema](schemas/project-plan.schema.json) and [the example manifest](examples/project/plan.json). For an actual test of **ITR itself**, use `--workspace . --plan examples/itr-selfcheck.json` with a fresh store in the commands above. This invokes the shipped schema validator and ITR's actual regression suite.
 
+If you already have test commands, start with the requirements, input files, commands, and pass conditions in the [compact example](examples/project/compact.json). The preparer fills in the defaults for local execution and standards. Review the generated plan through the normal approval path.
+
+```sh
+python3 tools/project.py prepare --workspace examples/project --spec examples/project/compact.json --out prepared-plan.json
+python3 tools/project.py inspect --workspace examples/project --plan prepared-plan.json
+```
+
+For an existing plan, `prepare --workspace WORKSPACE --plan PLAN --out NEW_PLAN --resolve-tools` pins trusted executables found on the current PATH. The `inspect` output's `readiness` lists execution prerequisites by check, including missing capabilities, executables, commands, dependencies, and opt-outs. A ready check still needs to run.
+
 - List the source, test and fixture files in `files`, relative to the project root. Declare the requirements, baseline versions, selection, role, method, required capabilities and observable pass condition for every check.
 - For a check's trusted local executable, register an argument array in `commands`; `timeout_s` is optional and defaults to 30 seconds. Use the optional literal `pass_marker` for a runner that may exit successfully with zero tests discovered. The runner looks for the marker in the full decoded stdout stream. If the exit code itself is the oracle, the plan may omit the marker.
+- When `inspect` shows a `null` executable digest, check whether the program is available outside the runner's controlled search path. For a trusted user-installed program, use its absolute executable path in the plan and inspect again.
 - Each selected check gets a fresh copy of the listed files. The runner launches the approved command directly with a minimal environment. Only register trusted tests. File copying and a clean environment do not isolate the program from the host filesystem or network.
 - Exit 0 is pass under the check's contract, exit 1 is fail, and exit 77 is not run. Timeouts, missing required capabilities, unsupported exit codes and unconfirmed required markers block the check. Evidence records the exit code, timing, bounded stdout/stderr and truncation indicators. Technical gate precedence is failed, blocked, not run, then passed. Plan, approval, standards-mapping, verification and store errors exit the CLI with 2. Customer acceptance is a separate human decision.
 - `--retry` links a new attempt in the same round; `--corrects` requires the original record path and a reason. A new revision belongs in a new round linked by `--previous`. Keep interrupted attempts, including any evidence already written.
@@ -80,8 +92,9 @@ New plans use `"adapter_version": "1.1"`. Every check lists, in `standards`, the
 |---|---|
 | Windows 11, Python 3.11.9 / 3.12.7 | RC.3 project and synthetic regressions, progress watching with a real reader lock, sealed records and the official release audit. See [RC.3 verification](docs/verification-rc3.ko.md). |
 | Linux x86_64, Python 3.12 (RC.1, RC.2) | Executed local project checks, ITR's own tests, integrity verification, interruptions and concurrent writers. See the RC verification report for results. |
-| Browser | Replay and live-map behavior tested using a DOM test double. The actual Chromium launch was blocked by the host's socket policy before navigation; pixel layout, mobile rendering and animation frames remain unverified. |
-| Other operating systems and AI clients | The JSON contract, capability selection and adapter design are portable. Windows is measured in the row above. macOS, devices and independent third-party AI sessions are not yet measured. |
+| macOS arm64 | Project, progress and synthetic regressions, sealed legacy records and the first-run workflow were executed locally. See the [RC.4 handoff](_docs/memory/handoff.md). |
+| Browser | In Safari, the local replay opened, reduced motion could be toggled, and jumping to the end and opening a failed check showed the recorded result and evidence. The Node DOM checks cover replay behavior. The optional Chromium and mobile checks remain open. |
+| Devices and other AI clients | Devices and independent third-party AI sessions remain outside the measured scope. |
 | Reporting | Markdown, self-contained replay, print HTML and an actual PDF were checked. Only optional PDF generation/QA needs PyMuPDF. |
 | GitHub Actions | Every push and pull request runs the project, progress and synthetic regressions, the sealed records, the self-check plan and the release audit on Ubuntu, Windows and macOS with Python 3.12 and the oldest available release (3.9 on Windows and macOS, 3.10 on Ubuntu), plus PDF, view and replay checks on Ubuntu. See [ci.yml](.github/workflows/ci.yml). |
 

@@ -2,7 +2,7 @@
 import re
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from itr_store import digest, gate, keyed, names, need, predecessor, safe_file
+from itr_store import digest, gate, keyed, names, need, predecessor, safe_file, sealed_digest
 from project_plan import (EVIDENCE_SCHEMA_VERSIONS, EXECUTION_POLICY, executable_path_hash,
                           plan_checks, read_json, stable, validate)
 from project_process import LIMIT, launch_flags
@@ -78,7 +78,7 @@ def verify_project(path):
     record = read("record.json")
     validate(record)
     need(path.parent == root / names(record["round"], record["attempt"]), "회차 경로 불일치")
-    need(digest(path.read_bytes()) == read("COMPLETE.json")["sha256"], "원본 기록 해시 불일치")
+    sealed_digest(folder, path.read_bytes())
     need(record["extensions"]["adapter"] == "itr.local.project.v1", "일반 로컬 프로젝트 어댑터 기록이 아닙니다.")
     frozen, binding, plan, reservation = read("input.json"), read("approval.json"), read("plan.json"), read("reservation.json")
     need(frozen == record["input"], "고정 입력과 최종 입력 불일치")

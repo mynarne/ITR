@@ -64,6 +64,7 @@ CORE = {*HISTORY_RC2, *HISTORY_RC1, *LICENSE_HASHES, *FONT_HASHES, *MASCOTS,
         "SKILL.md", "README.md", "README.ko.md", "README.en.md", "VERSION", LEGACY, "qa/check_release.py"}
 FILES = set("""
 .github/workflows/ci.yml .gitattributes .gitignore VERSION README.md README.ko.md README.en.md SKILL.md VERIFICATION.ko.md MANIFEST.sha256
+_docs/00-goals.md _docs/01-design.md _docs/02-architecture.md _docs/03-workplan.md _docs/memory/handoff.md
 docs/architecture.ko.md docs/assessment.ko.md docs/gates.ko.md docs/release.ko.md
 docs/verification-rc2.ko.md docs/verification-rc2-followup.ko.md docs/verification-rc3.ko.md docs/pdf-report.ko.md docs/pdf-editorial.ko.md
 docs/history-0.1/VERIFICATION.ko.md docs/history-0.1/MANIFEST.sha256
@@ -77,7 +78,7 @@ NEW_FILES = set("""
 tools/project.py tools/project_plan.py tools/project_process.py tools/project_verify.py tools/project_standards.py
 qa/check_project.py qa/check_progress.py qa/browser-check.rc1.json qa/project-check.rc1.json qa/pdf-pagination.rc1.json
 qa/check_progress_dom.cjs qa/dom_test_double.cjs qa/progress-dom.rc1.json qa/progress-watcher.rc1.json
-examples/project/checks.py examples/project/inventory.py examples/project/plan-defect.json examples/project/plan.json examples/itr-selfcheck.json
+examples/project/checks.py examples/project/inventory.py examples/project/plan-defect.json examples/project/plan.json examples/project/compact.json examples/itr-selfcheck.json
 """.split())
 REVIEWED = {
     **HISTORY_RC1,

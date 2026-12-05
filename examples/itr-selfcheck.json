@@ -3,7 +3,7 @@
   "input": {
     "mode": "delta",
     "product": "ITR 실행 기록 검증기",
-    "revision": "ITR-1.0-rc1",
+    "revision": "ITR-1.0.0-rc.6",
     "baselines": [
       {
         "id": "G-RESUME",
@@ -98,6 +98,7 @@
     ]
   },
   "files": [
+    "VERSION",
     "schemas/record.schema.json",
     "schemas/validate.py",
     "examples/runs/round-0001/attempt-0001/input.json",

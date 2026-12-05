@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "schemas"), str(ROOT / "views")]
-from render import (APPROVAL, FINAL, KINDS, METHODS, MODES, STAGES, STATES, local_time, previews,
+from render import (APPROVAL, FINAL, KINDS, Locale, METHODS, MODES, STAGES, STATES, local_time, previews,
                     load_catalog, standards_blocks, unique_ids)
 from validate import read_json, validate
 
@@ -249,7 +249,7 @@ def summary(sheet, record):
 
 def standards(sheet, record, results, catalog):
     # Reuse the renderer's coverage so every view reports the same counts and uncovered items.
-    for kind, value in standards_blocks(record, results, catalog):
+    for kind, value in standards_blocks(record, results, catalog, Locale("ko", None)):
         if kind == "h2":
             sheet.section(value)
         elif kind == "h3":
